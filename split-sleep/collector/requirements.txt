@@ -1,0 +1,8 @@
+garminconnect==0.3.21
+garmin-fit-sdk==21.223.0
+python-dotenv
+fitparse==1.2.0
+influxdb==5.3.2
+influxdb3-python==0.12.0
+pytz
+tzdata

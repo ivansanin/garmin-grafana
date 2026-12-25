@@ -1,0 +1,67 @@
+name: garmin-local
+services:
+  influxdb:
+    image: influxdb:1.11
+    environment:
+      INFLUXDB_DB: GarminStats
+      INFLUXDB_REPORTING_DISABLED: "true"
+    volumes:
+      - influx:/var/lib/influxdb
+    healthcheck:
+      test: ["CMD", "influx", "-execute", "show databases"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:13.4.1
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT}:3000"
+    environment:
+      GF_SERVER_ROOT_URL: http://localhost:${GRAFANA_PORT}/
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/admin
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /boards/sleep.json
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_DEFAULT_THEME: dark
+      GF_PLUGINS_PREINSTALL: marcusolsson-hourly-heatmap-panel
+    user: "${LOCAL_UID}:${LOCAL_GID}"
+    volumes:
+      - ./grafana-state:/var/lib/grafana
+      - ./credentials/admin:/run/secrets/admin:ro
+      - ./garmin-grafana/split-sleep/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./garmin-grafana/split-sleep/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./dashboards:/boards:ro
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    restart: unless-stopped
+  collector:
+    build: ./garmin-grafana/split-sleep/collector
+    user: "${LOCAL_UID}:${LOCAL_GID}"
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    volumes:
+      - ./garmin-grafana/split-sleep/collector:/app:ro
+      - ./garmin-grafana/src/garmin_grafana:/upstream:ro
+      - ./raw:/raw
+      - ./processed:/processed
+      - ./credentials/garmin:/tokens
+    environment:
+      TZ: ${TZ}
+      USER_TIMEZONE: ${TZ}
+      SYNC_SECONDS: ${SYNC_SECONDS}
+      INFLUXDB_HOST: influxdb
+      INFLUXDB_ENDPOINT_IS_HTTP: "true"
+      GARMIN_DEVICENAME: ${GARMIN_DEVICE:-Garmin}
+      FETCH_SELECTION: daily_avg,steps,heartrate,stress,breathing,hrv,activity
+      ALWAYS_PROCESS_FIT_FILES: "true"
+      PYTHONPATH: /upstream
+      HOME: /tmp
+    restart: unless-stopped
+volumes:
+  influx:
